@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
@@ -124,34 +122,9 @@ namespace KnownUnknown
         private static bool Mismatch(Exception e) =>
             e is TypeInitializationException || e is MissingMemberException || e is TypeLoadException;
 
-        private static KeyValuePair<Type, string> Want<T>(string field) => new KeyValuePair<Type, string>(typeof(T), field);
-
         private void Hook()
         {
-            // 用名字(Traverse)讀的遊戲內部欄位。Traverse 找不到欄位不會報錯、只會回預設值，所以啟動時先對一次
-            KeyValuePair<Type, string>[] wanted =
-            {
-                Want<PositionEventData>("_toggleCondition"), Want<PositionEventData>("_activeCondition"),
-                Want<PositionEventData>("_defaultRate"), Want<PositionEventData>("_eventRateItem"), Want<PositionEventData>("_config"),
-                Want<PositionResultData>("_scriptPrefix"),
-                Want<MissionManagerData>("_main"), Want<MissionManagerData>("_subMissions"),
-                Want<MissionData>("_missions"), Want<MissionData>("_desc"),
-                Want<MissionCheckData>("_active"), Want<MissionCheckData>("_dayCheck"), Want<MissionCheckData>("_timeCheckType"),
-                Want<MissionCheckData>("_specificTime"), Want<MissionCheckData>("_maxTime"),
-                Want<MissionCheckData>("_conditions"), Want<MissionCheckData>("_desc"),
-                Want<FreePositionData>("_disableCondition"), Want<FreePositionData>("_defaultScript"),
-                Want<ReadStorySystem>("_dicStoryIndex"),
-                Want<MenuDialog>("nextOptionIndex"),
-                Want<PositionController>("_positionData"),
-            };
-            foreach (KeyValuePair<Type, string> w in wanted)
-            {
-                if (AccessTools.Field(w.Key, w.Value) == null)   // 跟 Traverse 同一種找法(含父類別)
-                    throw new MissingFieldException(w.Key.Name, w.Value);
-            }
-            // 靜態欄位存取器在這裡一次接好，接不上就在這裡丟，不要等到算提示時每一幀丟
-            RuntimeHelpers.RunClassConstructor(typeof(Cond).TypeHandle);
-            RuntimeHelpers.RunClassConstructor(typeof(Dice).TypeHandle);
+            Bindings.Check();
             _countUnit = Config.Bind("General", "CountUnit", CountUnit.Both,
                 "白字怎麼算：Events = 幾段劇情(還有白字的事件/結果),Lines = 幾句台詞,Both = 兩個都顯示");
             _showLocked = Config.Bind("General", "ShowLocked", false,
@@ -184,11 +157,8 @@ namespace KnownUnknown
             };
 
             // Lua 的 choose() 每個選項呼叫一次這個多載；只加 postfix,不改遊戲行為
-            MethodInfo addOption = typeof(MenuDialog).GetMethods().First(m =>
-                m.Name == "AddOption" && m.GetParameters().Length == 4
-                && m.GetParameters()[2].ParameterType.Name == "LuaEnvironment");
             _harmony = new Harmony("known-unknown");
-            _harmony.Patch(addOption, postfix: new HarmonyMethod(typeof(Plugin), nameof(AfterAddOption)));
+            _harmony.Patch(Bindings.AddOption(), postfix: new HarmonyMethod(typeof(Plugin), nameof(AfterAddOption)));
             Force.CanRoll = (table, type) => _hints == null || _hints.CanRoll(table, type);
             Force.Patch(_harmony);
             Dice.Patch(_harmony);

@@ -5,15 +5,16 @@
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
     <RestoreAdditionalProjectSources>https://nuget.bepinex.dev/v3/index.json</RestoreAdditionalProjectSources>
-    <!-- 遊戲 DLL 只拿來編譯 StoryIndex.cs;測試只跑劇本解析(純字串處理),不碰 Unity -->
+    <!-- 插件原始碼整份編進來(BindingsTests 要呼叫 Bindings.Check)。遊戲 DLL 只在編譯時引用，
+         執行時 BindingsTests 從遊戲資料夾載入；劇本解析的測試不碰遊戲 -->
     <GamePath Condition="'$(GamePath)' == ''">$(HOME)/.steam/debian-installation/steamapps/common/LegendOfMortal</GamePath>
     <Managed>$(GamePath)/Mortal_Data/Managed</Managed>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../plugin/StoryIndex.cs" Link="StoryIndex.cs" />
-    <Compile Include="../plugin/SystemFlags.cs" Link="SystemFlags.cs" />
+    <!-- Plugin.cs 繼承 BepInEx 的類別，xunit 掃型別時載不到 BepInEx 會跳過整個測試組件 -->
+    <Compile Include="../plugin/*.cs" Exclude="../plugin/Plugin.cs" LinkBase="plugin" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,10 +23,18 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="BepInEx.Unity.Mono" Version="6.0.0-be.697" IncludeAssets="compile" />
     <PackageReference Include="UnityEngine.Modules" Version="2020.3.49" IncludeAssets="compile" />
+    <!-- Bindings.Check 執行時要真的 Harmony(BepInEx 那個只給編譯用) -->
+    <PackageReference Include="HarmonyX" Version="2.16.1" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="$(Managed)/Mortal.Core.dll" Private="false" />
+    <Reference Include="$(Managed)/Mortal.Story.dll" Private="false" />
+    <Reference Include="$(Managed)/Mortal.Free.dll" Private="false" />
+    <Reference Include="$(Managed)/OBB.Framework.dll" Private="false" />
     <Reference Include="$(Managed)/LeanLocalization.dll" Private="false" />
+    <Reference Include="$(Managed)/Fungus.dll" Private="false" />
+    <Reference Include="$(Managed)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(Managed)/Unity.InputSystem.dll" Private="false" />
   </ItemGroup>
 </Project>

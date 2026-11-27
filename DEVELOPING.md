@@ -45,7 +45,8 @@ uv run python known_unknown.py --rebuild     # 強制重建 ku-db.json(遊戲版
 遊戲更新後內建資料對不上時，插件第一次進劇情就把真表照同格式存到 `BepInEx/cache/KnownUnknown/PositionTables.txt`,
 下次啟動改用它(內建資料優先，對不上才用快取)，玩家不用做任何事。算出的結果也會寫進 `BepInEx/LogOutput.log`(`[選單]`、`[本旬]`、`[指定]`)，方便對照。
 
-- 插件接不上這版遊戲(欄位、方法改名)時整個停用，F2 視窗只顯示一行等更新；查新版在這之前就啟動，不受影響
+- 插件接不上這版遊戲(欄位、方法改名)時整個停用，F2 視窗只顯示一行等更新；查新版在這之前就啟動，不受影響。
+  用名字綁的遊戲內部欄位/方法(`Traverse`、`FieldRefAccess`)都列在 `plugin/Bindings.cs`,啟動時和發版前的測試都拿它對一次；新增要加進去
 - 兩個分支都跳到同一份劇本時，每條路的條件都記(一份劇本最多 `MaxWays` 條)，有一條通就算看得到
 - 指定的地點事件：讀檔、開新遊戲就全部取消；去到時那個結果已經抽不到就不套用
 - 這一旬已經生效的任務(`MissionManagerData.ActiveSubMissions` + 主線)：要去哪個地點，或本旬會自動觸發
@@ -97,6 +98,10 @@ cp bin/out/KnownUnknown.dll "$GAME/BepInEx/plugins/KnownUnknown/"
 自動化測試：`tests/run.sh`(`release.sh` 發版前也會跑)。用 `known_unknown.py --dump-scripts` 匯出目前安裝的遊戲劇本，
 在 docker 裡 `dotnet test`,測劇本解析(`StoryIndex`，純字串處理，不用開遊戲)。例如：遊戲裡每個選單的每個選項，
 算到的台詞不能有同一個選單別的選項分支裡的(選項演完跳回選單時，不能把整個選單又算一次)。
+另外對著安裝的遊戲 DLL 跑一次 `Bindings.Check()`:遊戲改版把插件用名字綁的私有欄位改名時編譯照樣過，靠這個擋下來，
+不然自動發版會發出一個裝了就停用的版本。測試專案把 `plugin/*.cs` 整份編進來(`Plugin.cs` 除外：繼承 BepInEx 的類別，
+xunit 載不到會跳過整個組件);執行時的 Harmony 用 NuGet 的 HarmonyX 2.16(2.10 在 .NET 8 產生欄位存取器會 NRE)。
+xunit 跳過整個組件時 `dotnet test` 照樣回 0,`run.sh` 看不到 `Total tests:` 就當失敗。
 
 開發用遙控插件(`dev/`,不隨 mod 發佈)：讀 `BepInEx/ku-cmd.txt` 的指令在遊戲內點 UI、透過 DiceMaster 指定地點事件、
 指定骰子點數、比對已讀台詞(`snap`/`diff`)，不用搶滑鼠鍵盤焦點就能自動測試。指令見 `dev/Remote.cs` 開頭。
