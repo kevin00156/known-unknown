@@ -23,6 +23,7 @@ namespace KnownUnknownDev
     //   setstatic 型別 欄位 整數  設定靜態欄位
     //   dice 點數            之後所有 CheckPointManager.Dice 都用這個點數，dice 0 取消
     //   sw 名稱...            Switch 現在的值(只讀，同插件的算法)
+    //   setflag 旗標代號 值    直接設旗標(FlagData.State),例：setflag C00000 1(模擬上一場戰鬥打贏)
     //   setfield 型別 欄位 值  設定場景上第一個該型別元件的欄位(bool/int/string),例:setfield KnownUnknown.Plugin _show true
     //   invoke 型別 方法 [字串參數...]  呼叫場景上第一個該型別元件的方法
     //   count 型別名          Resources.FindObjectsOfTypeAll 數量
@@ -157,6 +158,18 @@ namespace KnownUnknownDev
                 case "dice":
                     _dice = int.Parse(arg);
                     sb.AppendLine("next dice " + _dice);
+                    break;
+                case "setflag":
+                    string[] sf = arg.Split(' ');
+                    UnityEngine.Object flag = Resources.FindObjectsOfTypeAll(TypeOf("Mortal.Core.FlagData")).FirstOrDefault(x => x.name == sf[0]);
+                    if (flag == null)
+                    {
+                        sb.AppendLine(sf[0] + " 找不到");
+                        break;
+                    }
+                    var state = flag.GetType().GetField("State");
+                    sb.AppendLine($"{sf[0]} {state.GetValue(flag)} → {sf[1]}");
+                    state.SetValue(flag, int.Parse(sf[1]));
                     break;
                 case "sw":
                     var all = Resources.FindObjectsOfTypeAll(TypeOf("Mortal.Story.SwitchResultData"));
