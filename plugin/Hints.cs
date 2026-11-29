@@ -715,7 +715,8 @@ namespace KnownUnknown
                     Tally count = unlocked.Values.Aggregate(new Tally(), (a, k) => a + Tally.Of(1, k));
                     hints.Add(new Hint
                     {
-                        Where = $"拿{Cond.FlagName(w.Key)}",
+                        // 同一個旗標拿到不同值各一列，要寫出是哪個值，不然看起來一樣
+                        Where = $"拿{Cond.FlagName(w.Key)} = {Cond.FlagValue(w.Key, byValue.Key)}",
                         Chance = "",
                         Detail = $"在：{string.Join("、", byValue.Value.Take(2).Select(o => o.Label))};之後解鎖：{string.Join("、", what.Distinct().Take(3))}",
                         Outcomes = byValue.Value.Where(o => o.Table != null).ToList(),

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using Mortal.Core;
 using Mortal.Story;
@@ -539,7 +540,26 @@ namespace KnownUnknown
                 return Lean.Localization.LeanLocalization.GetTranslationText(key + n.Value, n.Value.ToString());
             if (v != null && Refs(v).Any(r => r.CheckType == StatCheckType.遊戲時間))
                 return Date(n.Value);
+            if (v != null && Refs(v).Count == 1 && Refs(v)[0].CheckType == StatCheckType.旗標 && FlagOf(Refs(v)[0]) != null)
+                return FlagValue(FlagOf(Refs(v)[0]), n.Value);
             return n.Value.ToString();
+        }
+
+        private static readonly Regex ValueNote = new Regex(@"^\s*(-?\d+)\s*(?:[:：=]|\.(?!\d))\s*(.+?)\s*$");
+
+        // 旗標備註第一行是名字，後面有的逐行寫每個值的意思(「1:支持」「2: 反對」「3.別派人馬」，行尾可能有 \r)。
+        // 遊戲裡只有少數幾個旗標有寫，沒寫的就只顯示數字
+        public static string FlagValue(FlagData f, int v) => FlagValue(f.DevNote, v);
+
+        public static string FlagValue(string note, int v)
+        {
+            foreach (string line in (note ?? "").Split('\n').Skip(1))
+            {
+                Match m = ValueNote.Match(line);
+                if (m.Success && int.Parse(m.Groups[1].Value) == v)
+                    return $"{v}:{m.Groups[2].Value}";
+            }
+            return v.ToString();
         }
 
         // GameTime.ConvertToRounds 的反函數(每月 3 旬，上旬 = 1)
