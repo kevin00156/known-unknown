@@ -23,12 +23,14 @@ namespace KnownUnknown
         public string Name;   // Switch 名；Choice:這份劇本裡第幾個選單(「變數名#n」,同一個變數名會重複用)
         public int Value;
         public string Gate;   // Choice:這個選項要 checkpointmanager.Condition(Gate) 成立才會出現在選單上
+        public string Roll;   // 擲骰的結果：選項字串「O_xxx|>75」的「>75」;不是擲骰 = null
 
-        public bool Equals(Guard o) => Kind == o.Kind && Value == o.Value && Name == o.Name && Gate == o.Gate;
+        public bool Equals(Guard o) => Kind == o.Kind && Value == o.Value && Name == o.Name && Gate == o.Gate && Roll == o.Roll;
 
         public override bool Equals(object o) => o is Guard g && Equals(g);
 
-        public override int GetHashCode() => ((int)Kind * 397 ^ Value) * 397 ^ (Name?.GetHashCode() ?? 0) ^ (Gate?.GetHashCode() ?? 0);
+        public override int GetHashCode() =>
+            ((int)Kind * 397 ^ Value) * 397 ^ (Name?.GetHashCode() ?? 0) ^ (Gate?.GetHashCode() ?? 0) ^ (Roll?.GetHashCode() ?? 0);
     }
 
     internal enum ItemKind
@@ -242,15 +244,36 @@ namespace KnownUnknown
 
         // 選單劇本 menu 裡，選了 option 會演的項目(在這個選項分支裡的)。null = 不認得這個選項
         // live:選單所在的分支現在走不走得到。同一個選項字串有好幾個選單時用它挑；分不出來就全算
-        public Item[] OptionItems(string menu, string option, Func<Guard[], bool> live = null)
+        public Item[] OptionItems(string menu, string option, Func<Guard[], bool> live = null) =>
+            OptionItems(menu, option, live, out _);
+
+        // own:選項自己的分支條件(選單所在的分支 + 選了這個選項)。後面才有的條件(之後的擲骰、戰鬥)不在裡面
+        public Item[] OptionItems(string menu, string option, Func<Guard[], bool> live, out HashSet<Guard> own)
         {
+            own = null;
             Script s = Get(menu);
             if (s == null || !s.Options.TryGetValue(option.TrimStart('~'), out List<Pick> picks))
                 return null;
             List<Pick> on = live == null ? picks : picks.Where(p => live(p.Outer)).ToList();
             if (on.Count == 0)
                 on = picks;
-            return s.Items.Where(i => i.Guards.Any(g => g.Kind == GuardKind.Choice && on.Any(p => p.Menu == g.Name && p.Index == g.Value))).ToArray();
+            Predicate<Guard> mine = g => g.Kind == GuardKind.Choice && on.Any(p => p.Menu == g.Name && p.Index == g.Value);
+            Item[] items = s.Items.Where(i => i.Guards.Any(g => mine(g))).ToArray();
+            own = new HashSet<Guard>(items.SelectMany(i => i.Guards.Take(Array.FindLastIndex(i.Guards, mine) + 1)));
+            return items;
+        }
+
+        // 一句台詞要等之後才定的條件(選項之後的擲骰結果、戰鬥勝負)。ways:走得到它的每條路上這種條件的說明。
+        // 有一條路不用等 = null。每條路都要的才列(打贏、打輸都接到同一次擲骰：只寫擲骰);沒有共同的就每條路列出來
+        public static string Pending(IEnumerable<string[]> ways)
+        {
+            List<string[]> all = ways.ToList();
+            if (all.Count == 0 || all.Any(w => w.Length == 0))
+                return null;
+            List<string> common = all.Skip(1).Aggregate((IEnumerable<string>)all[0], (a, w) => a.Intersect(w)).ToList();
+            return common.Count > 0
+                ? string.Join(" 且 ", common)
+                : string.Join(" 或 ", all.Select(w => string.Join(" 且 ", w)).Distinct());
         }
 
         // 選項分支裡的跳轉 jump 之後會演的，沿途條件接在 jump 自己的條件後面。
@@ -338,9 +361,13 @@ namespace KnownUnknown
                     if (eq > 0 && int.TryParse(cond.Substring(eq + 4), out int n)
                         && vars.TryGetValue(cond.Substring(0, eq), out Guard v))
                     {
-                        gates.TryGetValue(v.Kind == GuardKind.Choice && chooses.TryGetValue(v.Name, out string a)
-                            ? $"{a}[{n}]" : "", out string gate);
-                        pushed = new Guard { Kind = v.Kind, Name = v.Name, Value = n, Gate = gate };
+                        string a = v.Kind == GuardKind.Choice && chooses.TryGetValue(v.Name, out string arr) ? arr : null;
+                        gates.TryGetValue(a != null ? $"{a}[{n}]" : "", out string gate);
+                        // 擲骰的選項「O_xxx|>75」:記下門檻(陣列照「現在」的內容，同一個陣列名會重複用)
+                        string shown = a != null && arrays.TryGetValue(a, out Dictionary<int, string> opts)
+                            && opts.TryGetValue(n, out string o) ? o : "";
+                        string threshold = shown.IndexOf('|') > 0 ? shown.Substring(shown.IndexOf('|') + 1) : null;
+                        pushed = new Guard { Kind = v.Kind, Name = v.Name, Value = n, Gate = gate, Roll = threshold };
                     }
                 }
                 else if (l == "else")

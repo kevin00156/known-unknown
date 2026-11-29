@@ -153,6 +153,29 @@ namespace KnownUnknown
             }
         }
 
+        // 這些旗標是這個值時，分支成不成立。外面的 Assume 和快取原樣留著
+        public bool? HoldsIf(Guard g, Dictionary<FlagData, int> flags)
+        {
+            Dictionary<FlagData, int> outer = _assume;
+            Dictionary<string, int> switchMemo = _switchMemo;
+            Dictionary<string, bool?> conditionMemo = _conditionMemo;
+            try
+            {
+                _assume = outer == null ? new Dictionary<FlagData, int>() : new Dictionary<FlagData, int>(outer);
+                foreach (KeyValuePair<FlagData, int> f in flags)
+                    _assume[f.Key] = f.Value;
+                _switchMemo = new Dictionary<string, int>();
+                _conditionMemo = new Dictionary<string, bool?>();
+                return Holds(g);
+            }
+            finally
+            {
+                _assume = outer;
+                _switchMemo = switchMemo;
+                _conditionMemo = conditionMemo;
+            }
+        }
+
         private bool Try(Guard g, List<KeyValuePair<FlagData, int[]>> xs, int i, Dictionary<FlagData, int> assume)
         {
             if (i == xs.Count)

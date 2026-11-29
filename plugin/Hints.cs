@@ -81,6 +81,8 @@ namespace KnownUnknown
         public readonly HashSet<string> Open = new HashSet<string>();
         public readonly Dictionary<string, HashSet<string>> Locked = new Dictionary<string, HashSet<string>>();
         public readonly HashSet<string> Closed = new HashSet<string>();   // Locked 裡現版本拿不到的原因
+        // 選項之後的擲骰、戰鬥結果定了才看得到的(「擲骰 >75」→ 白字):選單出現時還不知道會不會演到
+        public readonly Dictionary<string, HashSet<string>> Later = new Dictionary<string, HashSet<string>>();
 
         public Tally Count => Tally.Of(Open.Count > 0 ? 1 : 0, Open);
 
@@ -189,21 +191,40 @@ namespace KnownUnknown
 
         // paths:入口走得到的每一項和沿途條件。同一段劇情裡自己會寫入的旗標(暫存旗標、前面選項設的)
         // 現在還沒設，但演到那裡時可能已經設了，所以只用到這些旗標的條件，拿寫入的值能成立就當成可能成立。
-        private Outlook Look(IEnumerable<KeyValuePair<Item, Guard[]>> paths)
+        // own:選單選項自己的分支條件。之後才有的擲骰、戰鬥結果另外放進 Later,不當成現在就擋住或成立
+        // (戰鬥結果的旗標現在是上一場的)。null = 不分(地點、任務入口)
+        private Outlook Look(IEnumerable<KeyValuePair<Item, Guard[]>> paths, HashSet<Guard> own = null)
         {
             List<KeyValuePair<Item, Guard[]>> all = paths.ToList();
             Dictionary<string, HashSet<int>> inStory = Written(all);
             Outlook o = new Outlook();
+            Dictionary<Guard, string> memo = new Dictionary<Guard, string>();
+            string Pending(Guard g)
+            {
+                if (own == null || own.Contains(g))
+                    return null;
+                if (!memo.TryGetValue(g, out string p))
+                    memo[g] = p = PendingOf(g);
+                return p;
+            }
+            // 走得到的路上要等的條件；有一條路不用等就算 Open
+            Dictionary<string, List<string[]>> waits = new Dictionary<string, List<string[]>>();
             // 同一句可能有好幾條路走得到(兩個分支會合):有一條通就算看得到；都不通只列一個原因，條件不足的優先於未開放的
             Dictionary<string, string> placed = new Dictionary<string, string>();
             foreach (KeyValuePair<Item, Guard[]> x in all)
             {
                 if (!StoryIndex.Seeable(x.Key.Kind) || Game.Seen(x.Key.Value) || o.Open.Contains(x.Key.Value))
                     continue;
-                List<Guard> blockers = x.Value.Where(g => Blocks(g, inStory)).Distinct().ToList();
+                List<Guard> blockers = x.Value.Where(g => Pending(g) == null && Blocks(g, inStory)).Distinct().ToList();
                 if (blockers.Count == 0)
                 {
-                    o.Open.Add(x.Key.Value);
+                    string[] wait = x.Value.Select(Pending).Where(p => p != null).Distinct().ToArray();
+                    if (wait.Length == 0)
+                        o.Open.Add(x.Key.Value);
+                    else if (waits.TryGetValue(x.Key.Value, out List<string[]> ws))
+                        ws.Add(wait);
+                    else
+                        waits[x.Key.Value] = new List<string[]> { wait };
                     continue;
                 }
                 // 現版本不可能成立的條件(旗標不會變成要的值、好感加不到)：沒勾就當它不存在
@@ -225,14 +246,40 @@ namespace KnownUnknown
                     o.Closed.Add(why);
                 keys.Add(x.Key.Value);
             }
+            foreach (KeyValuePair<string, List<string[]>> w in waits.Where(w => !o.Open.Contains(w.Key)))
+            {
+                string why = StoryIndex.Pending(w.Value);
+                if (!o.Later.TryGetValue(why, out HashSet<string> keys))
+                    o.Later[why] = keys = new HashSet<string>();
+                keys.Add(w.Key);
+            }
             foreach (HashSet<string> keys in o.Locked.Values)
+            {
                 keys.ExceptWith(o.Open);
+                keys.ExceptWith(waits.Keys);
+            }
             foreach (string why in o.Locked.Where(x => x.Value.Count == 0).Select(x => x.Key).ToList())
                 o.Locked.Remove(why);
             return o;
         }
 
         private Outlook Look(string script) => Look(_index.Paths(script));
+
+        // 戰鬥結果的旗標：CombatLevel 打贏設 1(C00000 打輸設 0,C00001、C00004 打輸設 2)
+        private static readonly Regex CombatFlag = new Regex("^C0000\\d$");
+
+        // 選項之後才定的條件怎麼說：擲骰「擲骰 >75」;只看戰鬥結果旗標的 Switch「打贏」「打輸」。其他 = null
+        private string PendingOf(Guard g)
+        {
+            if (g.Roll != null)
+                return "擲骰 " + g.Roll;
+            if (g.Kind != GuardKind.Switch)
+                return null;
+            List<FlagData> flags = _cond.Flags(g).ToList();
+            if (flags.Count == 0 || !flags.All(f => CombatFlag.IsMatch(f.name)))
+                return null;
+            return _cond.HoldsIf(g, flags.ToDictionary(f => f, f => 1)) == true ? "打贏" : "打輸";
+        }
 
         // A 且 (A 或 B) = A:另一個條件正好是某個「或」的其中一項，那個「或」不用列
         private static IEnumerable<string> Absorb(List<string> needs) =>
@@ -397,7 +444,7 @@ namespace KnownUnknown
         {
             _cond.Forget();
             EnsureLabels();
-            Item[] items = _index.OptionItems(script, option, outer => !outer.Any(g => Blocks(g, NoFlags)));
+            Item[] items = _index.OptionItems(script, option, outer => !outer.Any(g => Blocks(g, NoFlags)), out HashSet<Guard> own);
             if (items == null)
                 return null;
             OptionHint hint = new OptionHint();
@@ -410,7 +457,7 @@ namespace KnownUnknown
                 if (StoryIndex.Seeable(i.Kind) || i.Kind == ItemKind.Flag)
                     inline.Add(new KeyValuePair<Item, Guard[]>(i, i.Guards));
                 else if (i.Kind == ItemKind.Script)
-                    looks.Add(Look(_index.Follow(i, script)));
+                    looks.Add(Look(_index.Follow(i, script), own));
                 else if (_results.TryGetValue(i.Value, out PositionResultData pr) && !i.Guards.Any(g => Blocks(g, NoFlags)))
                 {
                     Roll r = RollOf(pr);
@@ -420,12 +467,22 @@ namespace KnownUnknown
                     hint.Detail += $"[{i.Value}: {string.Join("、", r.Unseen)}]";
                 }
             }
-            looks.Insert(0, Look(inline));
+            looks.Insert(0, Look(inline, own));
             Tally t = looks.Aggregate(new Tally(), (a, o) => a + o.Count);
             if (t.Any)
                 parts.Add($"白字 {t}");
+            // 後面擲骰、戰鬥結果定了才有的分開寫：不是選了就一定看得到
+            HashSet<string> open = new HashSet<string>(looks.SelectMany(o => o.Open));
+            foreach (IGrouping<string, string> later in looks.SelectMany(o => o.Later)
+                .SelectMany(x => x.Value.Select(k => new KeyValuePair<string, string>(x.Key, k)))
+                .Where(x => !open.Contains(x.Value)).GroupBy(x => x.Key, x => x.Value))
+            {
+                HashSet<string> keys = new HashSet<string>(later);
+                parts.Add($"{later.Key}才有白字 {Tally.Of(1, keys)}");
+                hint.Detail += $"[{later.Key}: {string.Join(",", keys)}]";
+            }
             hint.Locked.AddRange(looks.SelectMany(o => o.LockedLines()));
-            hint.Detail += string.Join(",", looks.SelectMany(o => o.Open).Distinct());
+            hint.Detail += string.Join(",", open);
             hint.Text = parts.Count == 0 ? "已看完" : string.Join(",", parts);
             return hint;
         }

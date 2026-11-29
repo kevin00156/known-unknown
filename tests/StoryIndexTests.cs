@@ -183,6 +183,51 @@ end
             return scripts;
         }
 
+        // 選項之後才定的條件(測試裡不碰遊戲：戰鬥結果寫成 Switch 名=分支)
+        private static string PendingLabel(Guard g) =>
+            g.Roll != null ? "擲骰 " + g.Roll
+            : g.Kind == GuardKind.Switch && g.Name.StartsWith("Combat_Result") ? $"{g.Name}={g.Value}"
+            : null;
+
+        // 選了 option 之後，每句台詞要等的條件(null = 選了就會演)。跟 Hints.ForOption 同一條路
+        private static Dictionary<string, string> Waits(StoryIndex index, string menu, string option)
+        {
+            Item[] items = index.OptionItems(menu, option, null, out HashSet<Guard> own);
+            Assert.NotNull(items);
+            IEnumerable<KeyValuePair<Item, Guard[]>> paths = items.Where(i => i.Kind == ItemKind.Key)
+                .Select(i => new KeyValuePair<Item, Guard[]>(i, i.Guards))
+                .Concat(items.Where(i => i.Kind == ItemKind.Script).SelectMany(i => index.Follow(i, menu)));
+            return paths.Where(x => x.Key.Kind == ItemKind.Key).GroupBy(x => x.Key.Value, x => x.Value)
+                .ToDictionary(g => g.Key, g => StoryIndex.Pending(g.Select(w =>
+                    w.Where(x => !own.Contains(x)).Select(PendingLabel).Where(l => l != null).Distinct().ToArray())));
+        }
+
+        // KU-33:s8400_01 三個選項都接到 s8400_02 最後的擲骰，2 句只在擲出 >75 時演；
+        // 選項 2 先打一場，s8400_01_01 打輸(Combat_Result_01 第 1 支 = C00000 為 0)、打贏各演一段，再接同一個擲骰
+        [Fact]
+        public void LaterDiceAndCombatAreNotCountedAsChosen()
+        {
+            StoryIndex index = new StoryIndex(RealScripts(), new HashSet<string>());
+            foreach (string o in new[] { "O_S8400_01_001", "O_S8400_01_003" })
+            {
+                Dictionary<string, string> w = Waits(index, "s8400_01", o);
+                Assert.Equal("擲骰 >75", w["D_S8400_02_068"]);
+                Assert.Equal("擲骰 >75", w["D_S8400_02_069"]);
+                Assert.Contains(w, x => x.Key.StartsWith("D_S8400_01_") && x.Value == null);
+            }
+            Dictionary<string, string> fight = Waits(index, "s8400_01", "O_S8400_01_002");
+            // 打輸、打贏兩條路都接到同一個擲骰：只寫擲骰
+            Assert.Equal("擲骰 >75", fight["D_S8400_02_068"]);
+            foreach (string k in new[] { "D_S8400_01_01_001", "D_S8400_01_01_006", "N_S8400_01_01_001" })
+                Assert.Equal("Combat_Result_01=1", fight[k]);
+            Assert.Equal("Combat_Result_01=2", fight["D_S8400_01_01_007"]);
+
+            // 擲骰面板：已經擲出 >75,那 2 句就是選了就會演
+            Dictionary<string, string> rolled = Waits(index, "s8400_02", "O_S8400_02_006|>75");
+            Assert.Null(rolled["D_S8400_02_068"]);
+            Assert.Null(rolled["D_S8400_02_069"]);
+        }
+
         // 遊戲裡全部的選單：選了一個選項算到的台詞，不能有同一個選單別的選項分支裡的台詞
         // (KU-25:ch5_4_6_break_start_01「四師兄的意見」跳回選單，把決鬥那些選項全算進來，顯示 100 句)
         [Fact]
