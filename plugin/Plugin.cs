@@ -19,7 +19,7 @@ using UnityEngine.UI;
 
 namespace KnownUnknown
 {
-    [BepInPlugin("known-unknown", "多玩10塊錢", "0.15.1")]
+    [BepInPlugin("known-unknown", "多玩10塊錢", "0.15.2")]
     public class Plugin : BaseUnityPlugin
     {
         private static Plugin _instance;
