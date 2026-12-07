@@ -4,7 +4,7 @@ namespace KnownUnknown
     internal static class SystemFlags
     {
         // 產生時的遊戲版本(Application.version);插件啟動時對不上就警告
-        public const string GameVersion = "release_1.0.6001.2";
+        public const string GameVersion = "release_1.0.6001.3";
 
         // Lua 以外(戰鬥、商店、設施、任務…)會寫入的旗標
         public static readonly string[] Names =
@@ -69,6 +69,7 @@ namespace KnownUnknown
             "TC0004",
             "TC0005",
             "TC0006",
+            "TC0007",
             "TC0009",
             "TC0012",
             "Talk_Brother3",
